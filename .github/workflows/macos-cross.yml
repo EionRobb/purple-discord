@@ -31,7 +31,7 @@ jobs:
           for arch in x86_64 arm64; do
             rm -f libdiscord.so
             make libdiscord.so CC="${arch}-apple-${DARWIN_TARGET}-clang" \
-              USE_QRCODE_AUTH=0 INCLUDES= \
+              USE_QRCODE_AUTH=0 ENABLE_NLS=0 INCLUDES= \
               PURPLE_BUILD_FLAGS="$headers -lz" \
               LDFLAGS="-Wl,-undefined,dynamic_lookup"
             mv libdiscord.so "libdiscord_${arch}.so"

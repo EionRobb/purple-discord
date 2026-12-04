@@ -33,8 +33,10 @@ CFLAGS ?= -O2 -g -pipe -Wall
 
 CFLAGS += -std=c99 -DDISCORD_PLUGIN_VERSION='"$(PLUGIN_VERSION)"' -DMARKDOWN_PIDGIN
 
-# Comment out to disable localisation
+ENABLE_NLS ?= 1
+ifeq ($(ENABLE_NLS), 1)
 CFLAGS += -DENABLE_NLS
+endif
 
 # Do some nasty OS and purple version detection
 ifeq ($(OS),Windows_NT)
