@@ -7,6 +7,7 @@ WIN32_DEV_TOP ?= $(PIDGIN_TREE_TOP)/../win32-dev
 WIN32_CC ?= $(WIN32_DEV_TOP)/mingw-4.7.2/bin/gcc
 
 PKG_CONFIG ?= pkg-config
+PURPLE_BUILD_FLAGS ?= $(shell $(PKG_CONFIG) purple glib-2.0 json-glib-1.0 zlib --libs --cflags)
 XGETTEXT ?= xgettext
 
 # ImageMagick 7 uses magick; ImageMagick 6 uses convert.
@@ -136,7 +137,7 @@ all: $(DISCORD_TARGET)
 build: all build-icons build-locales
 
 libdiscord.so: $(PURPLE_C_FILES) $(PURPLE_COMPAT_FILES)
-	$(CC) -fPIC $(CFLAGS) $(CPPFLAGS) -shared -o $@ $^ $(LDFLAGS) `$(PKG_CONFIG) purple glib-2.0 json-glib-1.0 zlib --libs --cflags`  $(INCLUDES) -Ipurple2compat -g -ggdb
+	$(CC) -fPIC $(CFLAGS) $(CPPFLAGS) -shared -o $@ $^ $(LDFLAGS) $(PURPLE_BUILD_FLAGS)  $(INCLUDES) -Ipurple2compat -g -ggdb
 
 libfluxer.so: $(PURPLE_C_FILES) $(PURPLE_COMPAT_FILES)
 	$(CC) -DDISCORD_PLUGIN_OVERRIDE=100 -fPIC $(CFLAGS) $(CPPFLAGS) -shared -o $@ $^ $(LDFLAGS) `$(PKG_CONFIG) purple glib-2.0 json-glib-1.0 zlib --libs --cflags`  $(INCLUDES) -Ipurple2compat -g -ggdb

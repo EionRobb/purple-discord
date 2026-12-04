@@ -1,0 +1,54 @@
+name: macOS Cross (Ubuntu)
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cross-build:
+    name: cross-compile macOS universal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up shared LLVM osxcross toolchain
+        uses: EionRobb/libpurple-build-actions/setup-osxcross@1d47ef0515ddc26e75c244734670a98605d1a1e8
+
+      - name: Install plugin headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libglib2.0-dev libjson-glib-dev libpurple-dev
+
+      - name: Build plugin slices
+        run: |
+          headers="$(pkg-config --cflags glib-2.0 json-glib-1.0 purple)"
+          for arch in x86_64 arm64; do
+            rm -f libdiscord.so
+            make libdiscord.so CC="${arch}-apple-${DARWIN_TARGET}-clang" \
+              USE_QRCODE_AUTH=0 INCLUDES= \
+              PURPLE_BUILD_FLAGS="$headers -lz" \
+              LDFLAGS="-Wl,-undefined,dynamic_lookup"
+            mv libdiscord.so "libdiscord_${arch}.so"
+          done
+
+      - name: Assemble fat binary
+        run: |
+          LIPO="$(command -v llvm-lipo || command -v llvm-lipo-18 || command -v x86_64-apple-${DARWIN_TARGET}-lipo)"
+          "$LIPO" -create libdiscord_x86_64.so libdiscord_arm64.so -output libdiscord_macos.so
+          "$LIPO" libdiscord_macos.so -verify_arch x86_64 arm64
+          "$LIPO" -info libdiscord_macos.so
+          file libdiscord_macos.so
+
+      - name: Upload universal binary
+        if: ${{ !env.ACT }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: libdiscord-macos-universal
+          path: libdiscord_macos.so
+          if-no-files-found: error
