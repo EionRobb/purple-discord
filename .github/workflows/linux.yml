@@ -11,6 +11,9 @@ jobs:
       contents: write
       attestations: write
 
+    outputs:
+      date: ${{ steps.date.outputs.DATE }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -37,20 +40,41 @@ jobs:
 
       - name: Set date
         id: date
-        run: echo "DATE=$(date +%Y-%m-%d)" >> $GITHUB_OUTPUT
-
-      - name: release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && !env.ACT
-        uses: ncipollo/release-action@v1
-        with:
-          artifacts: lib*.so
-          tag: daily-${{ steps.date.outputs.DATE }}
-          name: Daily ${{ steps.date.outputs.DATE }}
-          allowUpdates: true
-          makeLatest: true
+        # Use the committer's calendar date, independent of runner time.
+        run: echo "DATE=$(git show -s --format=%cs HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: attest
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && !env.ACT
         uses: actions/attest-build-provenance@v1
         with:
           subject-path: lib*.so
+
+  release:
+    name: publish daily release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Only publishing is serialized, across all platform workflows.
+    concurrency:
+      group: daily-release
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: download build artifact
+        if: ${{ !env.ACT }}
+        uses: actions/download-artifact@v4
+        with:
+          name: plugin
+
+      - name: release
+        if: ${{ !env.ACT }}
+        uses: ncipollo/release-action@v1
+        with:
+          artifacts: lib*.so
+          tag: daily-${{ needs.build.outputs.date }}
+          name: Daily ${{ needs.build.outputs.date }}
+          commit: ${{ github.sha }}
+          allowUpdates: true
+          makeLatest: true

@@ -13,6 +13,8 @@ jobs:
     name: cross-compile macOS universal
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      date: ${{ steps.date.outputs.DATE }}
 
     steps:
       - uses: actions/checkout@v4
@@ -52,3 +54,38 @@ jobs:
           name: libdiscord-macos-universal
           path: libdiscord_macos.so
           if-no-files-found: error
+
+      - name: Set date
+        id: date
+        # Use the committer's calendar date, independent of runner time.
+        run: echo "DATE=$(git show -s --format=%cs HEAD)" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: publish daily release
+    needs: cross-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Only publishing is serialized, across all platform workflows.
+    concurrency:
+      group: daily-release
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: download build artifact
+        if: ${{ !env.ACT }}
+        uses: actions/download-artifact@v4
+        with:
+          name: libdiscord-macos-universal
+
+      - name: release
+        if: ${{ !env.ACT }}
+        uses: ncipollo/release-action@v1
+        with:
+          artifacts: libdiscord_macos.so
+          tag: daily-${{ needs.cross-build.outputs.date }}
+          name: Daily ${{ needs.cross-build.outputs.date }}
+          commit: ${{ github.sha }}
+          allowUpdates: true
+          makeLatest: true
