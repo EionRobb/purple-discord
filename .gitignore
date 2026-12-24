@@ -6,3 +6,7 @@ libdiscord.so
 libdiscord3.so
 po/*.mo
 *.deb
+.cache
+log
+report
+libfluxer.dll

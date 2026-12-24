@@ -2280,7 +2280,7 @@ purple_http_socket_is_stale(PurpleHttpSocket *hs)
 		struct timeval no_wait = { 0, 0 };
 
 		FD_ZERO(&readable);
-		FD_SET(fd, &readable);
+		FD_SET((SOCKET)fd, &readable);
 		return select(fd + 1, &readable, NULL, NULL, &no_wait) != 0;
 	}
 #else
