@@ -115,6 +115,7 @@
 #define DISCORD_MESSAGE_NORMAL (0)
 #define DISCORD_MESSAGE_EDITED (1)
 #define DISCORD_MESSAGE_PINNED (2)
+#define DISCORD_MESSAGE_LIVE (3)
 
 #define DISCORD_GUILD_SIZE_DEFAULT (0)
 #define DISCORD_GUILD_SIZE_LARGE (1)
@@ -536,7 +537,7 @@ static void discord_free_guild_role(gpointer data);
 static void discord_free_channel(gpointer data);
 static gboolean discord_permission_is_role(JsonObject *json);
 
-static gboolean discord_join_chat_by_id(DiscordAccount *da, guint64 id, gboolean present);
+static gboolean discord_join_chat_by_id(DiscordAccount *da, guint64 id, gboolean present, guint64 before);
 
 /* creating */
 
@@ -2038,7 +2039,7 @@ static void discord_got_read_states(DiscordAccount *da, JsonNode *node, gpointer
 static void discord_got_guild_setting(DiscordAccount *da, JsonObject *obj);
 static void discord_got_guild_settings(DiscordAccount *da, JsonNode *node);
 static void discord_got_history_static(DiscordAccount *da, JsonNode *node, gpointer user_data);
-static void discord_got_history_of_room(DiscordAccount *da, JsonNode *node, gpointer user_data);
+static void discord_fetch_room_history(DiscordAccount *da, guint64 id, guint64 after, guint64 before, int count, guint delay);
 static void discord_populate_guild(DiscordAccount *da, JsonObject *guild);
 static void discord_got_guilds(DiscordAccount *da, JsonNode *node, gpointer user_data);
 static void discord_got_avatar(DiscordAccount *da, JsonNode *node, gpointer user_data);
@@ -3702,8 +3703,13 @@ discord_process_message(DiscordAccount *da, JsonObject *data, unsigned special_t
 				channel->last_message_id = msg_id;
 			}
 
-			gboolean fetched_history = discord_join_chat_by_id(da, channel_id, mentioned);
-			if (fetched_history) {
+			/* The gateway already supplied the message. Backfill only the
+			 * preceding room history while this message takes the live path.
+			 * A thread message cannot appear in its parent's history. */
+			gboolean live = special_type == DISCORD_MESSAGE_LIVE;
+			gboolean fetched_history = discord_join_chat_by_id(da, channel_id, mentioned,
+				live && !thread ? msg_id : 0);
+			if (fetched_history && !live) {
 				g_free(escaped_content);
 				g_free(channel_id_s);
 				return msg_id;
@@ -4605,7 +4611,7 @@ discord_process_dispatch(DiscordAccount *da, const gchar *type, JsonObject *data
 
 
 	} else if (purple_strequal(type, "MESSAGE_CREATE") || purple_strequal(type, "MESSAGE_UPDATE")) { /* TODO */
-		unsigned msgtype = DISCORD_MESSAGE_NORMAL;
+		unsigned msgtype = DISCORD_MESSAGE_LIVE;
 
 		if (purple_strequal(type, "MESSAGE_UPDATE")) {
 			/* An update could mean that we were edited or that we
@@ -6338,18 +6344,17 @@ static gboolean discord_get_room_history_limiting(DiscordAccount *da, guint64 id
 static void
 discord_get_history(DiscordAccount *da, const gchar *channel_id, const gchar *last, int count)
 {
-	gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%s/messages?limit=%d&after=%s", channel_id, count ? count : 100, last);
 	DiscordChannel *channel = discord_get_channel_global(da, channel_id);
 	gboolean is_limited = discord_get_room_history_limiting(da, to_int(channel_id));
 
+	count = count ? count : 100;
 	if (channel && !is_limited) {
-		discord_fetch_url(da, url, NULL, discord_got_history_of_room, channel);
-	} else if (channel) {
-		discord_fetch_url(da, url, NULL, discord_got_history_static, channel);
-	} else {
-		discord_fetch_url(da, url, NULL, discord_got_history_static, NULL);
+		discord_fetch_room_history(da, channel->id, to_int(last), 0, count, 0);
+		return;
 	}
 
+	gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%s/messages?limit=%d&after=%s", channel_id, count, last);
+	discord_fetch_url(da, url, NULL, discord_got_history_static, channel);
 	g_free(url);
 }
 
@@ -8279,43 +8284,68 @@ discord_get_chat_name(GHashTable *data)
 	return g_strdup(temp);
 }
 
+typedef struct {
+	guint64 channel_id;
+	guint64 after;
+	guint64 before;
+} DiscordRoomHistory;
+
 static void
 discord_got_history_of_room(DiscordAccount *da, JsonNode *node, gpointer user_data)
 {
-	DiscordChannel *channel = user_data;
-	g_return_if_fail(channel);
-	if (json_node_get_node_type(node) != JSON_NODE_ARRAY) {
-		// Null object?
+	DiscordRoomHistory history = *(DiscordRoomHistory *)user_data;
+	g_free(user_data);
+
+	if (node == NULL || json_node_get_node_type(node) != JSON_NODE_ARRAY) {
+		return;
+	}
+
+	DiscordChannel *channel = discord_get_channel_global_int(da, history.channel_id);
+	if (channel == NULL) {
+		channel = discord_get_thread_global_int_guild(da, history.channel_id, NULL);
+	}
+	if (channel == NULL) {
 		return;
 	}
 	JsonArray *messages = json_node_get_array(node);
 
 	gint i, len = json_array_get_length(messages);
-	guint64 last_message = channel->last_message_id;
+	guint64 last_message = history.before ? history.before - 1 : channel->last_message_id;
 	guint64 rolling_last_message_id = 0;
+	gboolean reached_live_message = FALSE;
 
 	/* latest are first */
 	for (i = len - 1; i >= 0; i--) {
 		JsonObject *message = json_array_get_object_element(messages, i);
 		guint64 id = to_int(json_object_get_string_member(message, "id"));
 
-		if (id <= last_message) {
+		if (history.before && id >= history.before) {
+			reached_live_message = TRUE;
+		} else if (id > history.after && id <= last_message) {
 			rolling_last_message_id = discord_process_message(da, message, DISCORD_MESSAGE_NORMAL);
 		}
 	}
 
 	if (rolling_last_message_id != 0) {
-		discord_set_room_last_id(da, channel->id, rolling_last_message_id);
+		discord_set_room_last_id(da, history.channel_id, rolling_last_message_id);
 
-		if (rolling_last_message_id < last_message) {
-			/* Request the next 100 messages */
-			gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%" G_GUINT64_FORMAT "/messages?limit=100&after=%" G_GUINT64_FORMAT, channel->id, rolling_last_message_id);
-
-			discord_fetch_url_with_delay(da, url, NULL, discord_got_history_of_room, channel, 1000);
-
-			g_free(url);
+		if (rolling_last_message_id < last_message && !reached_live_message) {
+			discord_fetch_room_history(da, history.channel_id, rolling_last_message_id, history.before, 100, 1000);
 		}
 	}
+}
+
+static void
+discord_fetch_room_history(DiscordAccount *da, guint64 id, guint64 after, guint64 before, int count, guint delay)
+{
+	DiscordRoomHistory *history = g_new(DiscordRoomHistory, 1);
+	history->channel_id = id;
+	history->after = after;
+	history->before = before;
+
+	gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%" G_GUINT64_FORMAT "/messages?limit=%d&after=%" G_GUINT64_FORMAT, id, count, after);
+	discord_fetch_url_with_delay(da, url, NULL, discord_got_history_of_room, history, delay);
+	g_free(url);
 }
 
 /* identical endpoint as above, but not rolling */
@@ -8323,6 +8353,10 @@ discord_got_history_of_room(DiscordAccount *da, JsonNode *node, gpointer user_da
 static void
 discord_got_history_static(DiscordAccount *da, JsonNode *node, gpointer user_data)
 {
+	if (node == NULL || json_node_get_node_type(node) != JSON_NODE_ARRAY) {
+		return;
+	}
+
 	JsonArray *messages = json_node_get_array(node);
 	gint i, len = json_array_get_length(messages);
 
@@ -8776,7 +8810,7 @@ discord_open_chat(DiscordAccount *da, guint64 id, gboolean present)
 }
 
 static gboolean
-discord_join_chat_by_id(DiscordAccount *da, guint64 id, gboolean present)
+discord_join_chat_by_id(DiscordAccount *da, guint64 id, gboolean present, guint64 before)
 {
 	/* Only returns channel when chat was not already joined */
 	DiscordChannel *channel = discord_open_chat(da, id, present);
@@ -8788,23 +8822,22 @@ discord_join_chat_by_id(DiscordAccount *da, guint64 id, gboolean present)
 	/* Get any missing messages */
 	guint64 last_message_id = discord_get_room_last_id(da, id);
 	gboolean is_limited = discord_get_room_history_limiting(da, id);
+	guint64 history_end = before ? before - 1 : channel->last_message_id;
 
 	if (last_message_id == 0) {
 		// There's a problem retrieving the last message id, load last 100 messages
 		is_limited = TRUE;
-	} else if (channel->last_message_id <= last_message_id) {
+	} else if (history_end <= last_message_id) {
 		return FALSE;
 	}
 
 	if (is_limited) {
-		gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%" G_GUINT64_FORMAT "/messages?limit=100&before=%" G_GUINT64_FORMAT, id, channel->last_message_id + 1);
+		gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%" G_GUINT64_FORMAT "/messages?limit=100&before=%" G_GUINT64_FORMAT, id, history_end + 1);
 		discord_fetch_url(da, url, NULL, discord_got_history_static, channel);
 		g_free(url);
 		return TRUE;
 	} else {
-		gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%" G_GUINT64_FORMAT "/messages?limit=100&after=%" G_GUINT64_FORMAT, id, last_message_id);
-		discord_fetch_url(da, url, NULL, discord_got_history_of_room, channel);
-		g_free(url);
+		discord_fetch_room_history(da, id, last_message_id, before, 100, 0);
 		return TRUE;
 	}
 	return FALSE;
@@ -8817,7 +8850,7 @@ discord_join_chat(PurpleConnection *pc, GHashTable *chatdata)
 
 	guint64 id = to_int(g_hash_table_lookup(chatdata, "id"));
 
-	discord_join_chat_by_id(da, id, TRUE);
+	discord_join_chat_by_id(da, id, TRUE, 0);
 }
 
 static void
@@ -10535,9 +10568,7 @@ discord_chat_thread_history(DiscordAccount *da, PurpleConversation *conv, guint6
 		return FALSE;
 	}
 
-	gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%s/messages?limit=100&after=1", thread_id);
-	discord_fetch_url(da, url, NULL, discord_got_history_of_room, thread);
-	g_free(url);
+	discord_fetch_room_history(da, thread->id, 1, 0, 100, 0);
 	g_free(thread_id);
 
 	return TRUE;
@@ -10668,9 +10699,7 @@ discord_chat_get_history(gpointer user_data, int action)
 		return;
 	}
 
-	gchar *url = g_strdup_printf("https://" DISCORD_API_SERVER "/api/" DISCORD_API_VERSION "/channels/%" G_GUINT64_FORMAT "/messages?limit=100&after=1", room_id);
-	discord_fetch_url(da, url, NULL, discord_got_history_of_room, channel);
-	g_free(url);
+	discord_fetch_room_history(da, room_id, 1, 0, 100, 0);
 
 	return;
 }

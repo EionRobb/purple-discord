@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-25 05:34+0100\n"
+"POT-Creation-Date: 2026-12-24 03:37+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -25,6 +25,9 @@ msgstr ""
 
 #, c-format
 msgid "Connection error: %s."
+msgstr ""
+
+msgid "Discord stopped acknowledging heartbeats"
 msgstr ""
 
 #, c-format
@@ -222,19 +225,25 @@ msgstr ""
 msgid "Username needs to be an email address"
 msgstr ""
 
+msgid "Discord login failed (no response)"
+msgstr ""
+
+msgid "Discord login failed"
+msgstr ""
+
 msgid "Cancelled QR Code auth"
 msgstr ""
 
 msgid "Websocket failed to send"
 msgstr ""
 
-msgid "Reauthentication required"
-msgstr ""
-
 msgid "Websocket protocol error"
 msgstr ""
 
 msgid "Websocket protocol error: unreasonable frame length"
+msgstr ""
+
+msgid "Reauthentication required"
 msgstr ""
 
 msgid "Lost connection to server"
@@ -507,10 +516,16 @@ msgstr ""
 msgid "Connection Error"
 msgstr ""
 
+msgid "Discord upload failed"
+msgstr ""
+
 msgid "Malformed Response"
 msgstr ""
 
 msgid "Check Debug Logs For More Info"
+msgstr ""
+
+msgid "Discord is not connected. Please try again."
 msgstr ""
 
 msgid "Couldn't load file"
