@@ -127,7 +127,7 @@ start of the message, or prefix their username with an @ eg,
 
 Compiling
 ---------
-Requires devel headers/libs for libpurple and libjson-glib [libglib2.0-dev, libjson-glib-dev and libpurple-dev], [libnss3-dev and libqrencode-dev] (for QR Code authentication), as well as ImageMagick [imagemagick] (to build icons) and [gettext] (for translations).
+Requires devel headers/libs for libpurple and libjson-glib [libglib2.0-dev, libjson-glib-dev and libpurple-dev], [libnss3-dev and libqrencode-dev] (for QR Code authentication), as well as rsvg-convert [librsvg2-bin] or ImageMagick [imagemagick] (to build icons, with rsvg-convert preferred when available) and [gettext] (for translations).
 ```bash
 	git clone https://github.com/EionRobb/purple-discord.git
 	cd purple-discord
