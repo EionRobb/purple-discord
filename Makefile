@@ -13,6 +13,9 @@ XGETTEXT ?= xgettext
 # ImageMagick 7 uses magick; ImageMagick 6 uses convert.
 IMAGE_MAGICK ?= $(shell if command -v magick >/dev/null 2>&1; then echo magick; elif command -v convert >/dev/null 2>&1; then echo convert; fi)
 
+# Prefer rsvg-convert for SVG rendering when available.
+RSVG_CONVERT ?= $(shell command -v rsvg-convert 2>/dev/null)
+
 DIR_PERM = 0755
 LIB_PERM = 0755
 FILE_PERM = 0644
@@ -176,17 +179,15 @@ install: $(DISCORD_TARGET) install-icons install-locales
 	mkdir -m $(DIR_PERM) -p $(DISCORD_DEST)
 	install -m $(LIB_PERM) -p $(DISCORD_TARGET) $(DISCORD_DEST)
 
-discord16.png: discord-alt-logo.svg
-	@test -n "$(IMAGE_MAGICK)" || { echo "ImageMagick not found: install ImageMagick 6 (convert) or 7 (magick)" >&2; exit 1; }
-	$(IMAGE_MAGICK) -background none discord-alt-logo.svg -strip -resize 16x16 discord16.png
-
-discord22.png: discord-alt-logo.svg
-	@test -n "$(IMAGE_MAGICK)" || { echo "ImageMagick not found: install ImageMagick 6 (convert) or 7 (magick)" >&2; exit 1; }
-	$(IMAGE_MAGICK) -background none discord-alt-logo.svg -strip -resize 22x22 discord22.png
-
-discord48.png: discord-alt-logo.svg
-	@test -n "$(IMAGE_MAGICK)" || { echo "ImageMagick not found: install ImageMagick 6 (convert) or 7 (magick)" >&2; exit 1; }
-	$(IMAGE_MAGICK) -background none discord-alt-logo.svg -strip -resize 48x48 discord48.png
+discord%.png: discord-alt-logo.svg
+ifneq ($(strip $(RSVG_CONVERT)),)
+	$(RSVG_CONVERT) -w $* -h $* -a -o $@ $<
+else ifneq ($(strip $(IMAGE_MAGICK)),)
+	$(IMAGE_MAGICK) -background none $< -strip -resize $*x$* $@
+else
+	@echo "Neither rsvg-convert nor ImageMagick found: please install one of them" >&2
+	@exit 1
+endif
 
 build-icons: discord16.png discord22.png discord48.png
 
