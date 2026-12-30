@@ -74,6 +74,7 @@ static const char *const rlottie_lib_names[] = {
 	"librlottie.dylib",
 #else
 	"librlottie.so.0",
+	"librlottie.so.0-1",
 	"librlottie.so",
 #endif
 	NULL
